@@ -113,6 +113,11 @@ type subscriberManager interface {
 type Producer struct {
 	typedName      plugin.TypedName
 	kvCacheIndexer kvCacheIndexer
+	// kvBlockIndex is the index of kvCacheIndexer. A TierSource can keep its
+	// entries in it.
+	kvBlockIndex kvblock.Index
+	// tierSources give the cached prefix on tiers that no engine reports.
+	tierSources []TierSource
 
 	subscribersManager subscriberManager
 	kvEventsConfig     *kvevents.Config
@@ -304,6 +309,7 @@ func New(ctx context.Context, name string, config PluginConfig) (*Producer, erro
 	producer := &Producer{
 		typedName:                   plugin.TypedName{Type: PluginType, Name: name},
 		kvCacheIndexer:              indexer,
+		kvBlockIndex:                indexer.KVBlockIndex(),
 		sharedEvents:                sharedEvents,
 		kvEventsConfig:              config.KVEventsConfig,
 		podSelector:                 podSelector,
@@ -476,6 +482,9 @@ func (p *Producer) Produce(ctx context.Context,
 	if len(keysByFormat) == 0 {
 		span.SetAttributes(semconv.LLMDEPPProducerResult("skipped_no_tokens"))
 		return nil
+	}
+	if len(p.tierSources) > 0 {
+		p.applyTierSources(ctx, request, endpoints, results)
 	}
 	if err := p.publishEndpointResults(ctx, results); err != nil {
 		return err
